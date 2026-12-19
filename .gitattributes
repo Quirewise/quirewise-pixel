@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.cmake text eol=lf
+*.in text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+CMakeLists.txt text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.mailmap text eol=lf
+LICENSE text eol=lf

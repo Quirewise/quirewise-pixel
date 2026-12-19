@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "package": "quirewise-pixel",
+  "version": "1.0.0",
+  "abi_version": 1,
+  "language": "C11",
+  "license": "MIT",
+  "runtime_dependencies": [],
+  "build_dependencies": [],
+  "tooling_only": [
+    {
+      "name": "Python",
+      "version": ">=3.8",
+      "scope": "optional release packaging and CI; not required to build, test or use"
+    }
+  ],
+  "reverse_dependencies_forbidden": [
+    "quirewise-image",
+    "quirewise-pdf",
+    "quirewise-pdf-sdk",
+    "quirewise-cli",
+    "quirewise-types",
+    "any codec repository",
+    "local internal planning directories"
+  ],
+  "public_header": {
+    "path": "include/quirewise/pixel/pixel.h",
+    "system_includes": ["stddef.h", "stdint.h"],
+    "quirewise_includes": []
+  },
+  "install": {
+    "headers": ["include/quirewise/pixel/pixel.h"],
+    "cmake_package": "QuirewisePixel",
+    "cmake_target": "Quirewise::Pixel",
+    "static_library": "libquirewise_pixel.a (or quirewise_pixel.lib)",
+    "shared_library": "libquirewise_pixel.dll / libquirewise_pixel.so / libquirewise_pixel.dylib",
+    "installs_private_headers": false
+  },
+  "provenance": {
+    "image_baseline": "2a3c34121142dd0a7f355fdda22af525e07bc408",
+    "image_public_pixel_contract": "d72ed8b7d8643a9f2a360b2a64ae9ed625959ff2",
+    "pdf_resample_reference_commit": "05001e2f74afeef3eaa2a2f961a213be51293e8e",
+    "copied_source_files": []
+  }
+}

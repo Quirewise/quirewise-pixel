@@ -1,0 +1,195 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Configure, build and test (static)
+        run: |
+          cmake -S . -B build-static -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DBUILD_TESTING=ON
+          cmake --build build-static
+          ctest --test-dir build-static --output-on-failure --no-tests=error
+
+      - name: Configure, build and test (shared)
+        run: |
+          cmake -S . -B build-shared -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DBUILD_TESTING=ON \
+            -DQUIREWISE_PIXEL_BUILD_SHARED=ON
+          cmake --build build-shared
+          ctest --test-dir build-shared --output-on-failure --no-tests=error
+
+      - name: Install both variants
+        run: |
+          cmake --install build-static --prefix "$PWD/install-static"
+          cmake --install build-shared --prefix "$PWD/install-shared"
+
+      - name: Header self-containment (installed headers only)
+        run: |
+          printf '#include <quirewise/pixel/pixel.h>\nint main(void){return (int)qwpixel_abi_version();}\n' > header_check.c
+          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I install-static/include \
+            -c header_check.c -o header_check.o
+          test "$(find install-static/include -type f | sort)" = "install-static/include/quirewise/pixel/pixel.h"
+
+      - name: Installed-package consumer (static)
+        run: |
+          cmake -S examples/consumer -B consumer-static -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_PREFIX_PATH="$PWD/install-static"
+          cmake --build consumer-static
+          ! ldd consumer-static/pixel_consumer | grep -q 'libquirewise_pixel'
+          ./consumer-static/pixel_consumer
+
+      - name: Installed-package consumer (shared)
+        run: |
+          cmake -S examples/consumer -B consumer-shared -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_PREFIX_PATH="$PWD/install-shared"
+          cmake --build consumer-shared
+          export LD_LIBRARY_PATH="$PWD/install-shared/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ldd consumer-shared/pixel_consumer | grep -q 'libquirewise_pixel'
+          ./consumer-shared/pixel_consumer
+
+      - name: Six-class release packages and verification
+        run: |
+          python tools/make_release.py build-all --repo "$PWD" \
+            --version 1.0.0 --platform linux-x64 \
+            --prefix-static "$PWD/install-static" \
+            --prefix-shared "$PWD/install-shared" --out "$PWD/dist"
+          python tools/make_release.py verify --dist "$PWD/dist"
+          (cd dist && sha256sum -c SHA256SUMS)
+          test -f dist/quirewise-pixel-1.0.0-src.zip
+          test -f dist/quirewise-pixel-1.0.0-linux-x64-static.zip
+          test -f dist/quirewise-pixel-1.0.0-linux-x64-shared.zip
+          test -f dist/quirewise-pixel-1.0.0-headers.zip
+          test -f dist/quirewise-pixel-1.0.0-cmake.zip
+
+      - name: Benchmark smoke
+        run: ./build-static/pixelbench --repeats 2
+
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: brew install ninja
+
+      - name: Configure, build and test (static)
+        run: |
+          cmake -S . -B build-static -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-static
+          ctest --test-dir build-static --output-on-failure --no-tests=error
+
+      - name: Configure, build and test (shared)
+        run: |
+          cmake -S . -B build-shared -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQUIREWISE_PIXEL_BUILD_SHARED=ON
+          cmake --build build-shared
+          ctest --test-dir build-shared --output-on-failure --no-tests=error
+
+      - name: Install and consume from the install trees
+        run: |
+          cmake --install build-static --prefix "$PWD/install-static"
+          cmake --install build-shared --prefix "$PWD/install-shared"
+          cmake -S examples/consumer -B consumer-static -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install-static"
+          cmake --build consumer-static
+          ./consumer-static/pixel_consumer
+          cmake -S examples/consumer -B consumer-shared -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install-shared"
+          cmake --build consumer-shared
+          DYLD_LIBRARY_PATH="$PWD/install-shared/lib" ./consumer-shared/pixel_consumer
+
+      - name: Six-class release packages and verification
+        run: |
+          python tools/make_release.py build-all --repo "$PWD" \
+            --version 1.0.0 --platform macos-x64 \
+            --prefix-static "$PWD/install-static" \
+            --prefix-shared "$PWD/install-shared" --out "$PWD/dist"
+          python tools/make_release.py verify --dist "$PWD/dist"
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure, build and test (static)
+        run: |
+          cmake -S . -B build-static -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-static --config Release
+          ctest --no-tests=error --test-dir build-static -C Release --output-on-failure
+
+      - name: Configure, build and test (shared)
+        run: |
+          cmake -S . -B build-shared -DCMAKE_BUILD_TYPE=Release `
+            -DQUIREWISE_PIXEL_BUILD_SHARED=ON
+          cmake --build build-shared --config Release
+          ctest --no-tests=error --test-dir build-shared -C Release --output-on-failure
+
+      - name: Install static and consume from the install tree
+        run: |
+          cmake --install build-static --config Release --prefix "$PWD/install-static"
+          cmake -S examples/consumer -B consumer-static -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$PWD/install-static"
+          cmake --build consumer-static --config Release
+          .\consumer-static\Release\pixel_consumer.exe
+
+      - name: Install shared and consume from the install tree
+        run: |
+          cmake --install build-shared --config Release --prefix "$PWD/install-shared"
+          cmake -S examples/consumer -B consumer-shared -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$PWD/install-shared"
+          cmake --build consumer-shared --config Release
+          $env:PATH = "$PWD/install-shared\bin;$env:PATH"
+          .\consumer-shared\Release\pixel_consumer.exe
+
+      - name: Six-class release packages and verification
+        run: |
+          python tools/make_release.py build-all --repo "$PWD" `
+            --version 1.0.0 --platform win-x64 `
+            --prefix-static "$PWD/install-static" `
+            --prefix-shared "$PWD/install-shared" --out "$PWD/dist"
+          python tools/make_release.py verify --dist "$PWD/dist"
+          Get-ChildItem dist | Select-Object Name,Length
