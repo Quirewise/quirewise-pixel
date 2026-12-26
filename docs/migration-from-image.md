@@ -13,7 +13,7 @@ Sources inspected (read-only):
 | Quirewise PDF SDK repository | raster worktree commit `05001e2f74afeef3eaa2a2f961a213be51293e8e` (`raster/src/pdf_resample.c`, `raster/src/pdf_raster.c`) | Semantic reference for premultiplied filtering, area coverage and source-over rounding |
 | Quirewise Image public pixel contract | `d72ed8b7d8643a9f2a360b2a64ae9ed625959ff2` (`include/quirewise/image/pixels.h`) | Shared 8-bit/storage/straight-alpha conventions |
 
-All sources are MIT-licensed Quirewise first-party code (Copyright (c) 2026
+All sources are Apache-2.0-licensed Quirewise first-party code (Copyright (c) 2026
 Quirewise contributors). `quirewise-pixel` is a self-contained C11
 reimplementation of the generic algorithms: it includes no Image or SDK source
 file, no codec, no generated table and no external project code. No file is
