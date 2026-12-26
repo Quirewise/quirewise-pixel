@@ -4,7 +4,7 @@ Standalone raw-pixel algorithms for Quirewise in ISO C11: format conversion,
 channel packing/unpacking, arbitrary-stride handling, premultiplied alpha,
 affine resampling, cropping and Porter-Duff source-over compositing.
 
-- **Version**: 1.0.0 · **ABI**: 1 · **License**: MIT
+- **Version**: 1.0.0 · **ABI**: 1 · **License**: Apache-2.0
 - **Dependencies**: none beyond the C standard library (pure C11; no libm
   requirement, no third-party or sibling package)
 - **Public header**: `include/quirewise/pixel/pixel.h` (the only installed

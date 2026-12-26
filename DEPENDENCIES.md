@@ -39,7 +39,7 @@ a translation table.
 ## Provenance
 
 The algorithms are original C11 implementations informed by first-party
-Quirewise code (MIT, Copyright (c) 2026 Quirewise contributors):
+Quirewise code (Apache-2.0, Copyright (c) 2026 Quirewise contributors):
 
 - Image `2a3c34121142dd0a7f355fdda22af525e07bc408` helpers for layout/stride
   validation, integer source-over blending, component packing, bilinear

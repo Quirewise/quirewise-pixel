@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "abi_version": 1,
   "language": "C11",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "runtime_dependencies": [],
   "build_dependencies": [],
   "tooling_only": [
