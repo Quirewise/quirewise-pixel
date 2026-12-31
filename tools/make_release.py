@@ -247,8 +247,10 @@ def stage_headers(repo, version, stage):
     root = os.path.join(stage, name)
     os.makedirs(os.path.join(root, "include", "quirewise", "pixel"),
                 exist_ok=True)
-    shutil.copy2(os.path.join(repo, "include", "quirewise", "pixel", "pixel.h"),
-                 os.path.join(root, "include", "quirewise", "pixel", "pixel.h"))
+    for header in ("pixel.h", "native.h"):
+        shutil.copy2(
+            os.path.join(repo, "include", "quirewise", "pixel", header),
+            os.path.join(root, "include", "quirewise", "pixel", header))
     for name_ in ("LICENSE", "DEPENDENCIES.md"):
         src = os.path.join(repo, name_)
         if os.path.isfile(src):
@@ -272,7 +274,8 @@ Layout:
 
 The installed package expects the usual prefix layout:
 
-- `include/quirewise/pixel/pixel.h` (from the headers archive);
+- `include/quirewise/pixel/pixel.h` and `include/quirewise/pixel/native.h`
+  (from the headers archive);
 - `lib/libquirewise_pixel.a` (static) or `lib/libquirewise_pixel.dll.a` and
   `bin/libquirewise_pixel.dll` (shared) from the matching library archive;
 - `lib/cmake/QuirewisePixel/` from this archive.

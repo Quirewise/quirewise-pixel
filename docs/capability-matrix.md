@@ -53,11 +53,30 @@ negative `QwPixelStatus` before any output is written.
 | Degenerate/huge finite matrices | 已实现并实测 | zero footprint -> zero output; very large finite matrices safe (clamp/skip; no OOB) | `test_budget_cancel_errors`, fuzz |
 | NaN/Inf matrix rejection | 已实现并实测 | `INVALID_ARGUMENT` before write | `test_budget_cancel_errors` |
 
-## 3. Unsupported in ABI 1 (explicitly out of scope)
+## 3. Native sample views and RGBA8 preview (additive, `native.h`)
+
+`native.h` appends a native view/preview contract without changing the four
+ABI 1 formats, old symbols, layouts or rounding.
+
+| Capability | Status | Contract / limits | Evidence |
+|---|---|---|---|
+| Native buffer/view descriptor | 已实现并实测 | sample kind/container/valid bits (8/10/12/16/32 unsigned, f16/f32), channel roles, 1 or fully planar, per-plane offset/stride/height/channels, alignment, endian, alpha association, colour space, borrowed read-only ICC range, complete data/byte_size, borrowed ownership | `native_test.c`; `tests/data/native` 21 layouts |
+| Layout validation and diagnostics | 已实现并实测 | 64-bit checked row/stride/plane extent arithmetic; overflow, dimension, stride/row, byte_size, plane overlap, alignment, endian, valid-bits/container, channel-role/alpha/colour mismatch; reasons + plane/channel/offset/value/limit/detail | `test_validation_boundaries` |
+| Preview: integer 8/10/12/16/32 | 已实现并实测 | round-half-up `v*255/(2^valid_bits-1)`; LSB/MSB valid-bit alignment; LSB/MSB container endian; planar/interleaved; stride padding ignored; extra high/low bits ignored | 21 reference layouts; MSB/LSB and planar tests |
+| Preview: half/float32 | 已实现并实测 | linear-light clamp then sRGB encode (exact threshold table, no libm); linear alpha; HDR clamp loss; NaN/±Inf rejected (`NONFINITE`) | float reference samples; `test_float_boundaries` |
+| Preview: premultiplied alpha | 已实现并实测 | integer: native-precision un-premultiply then scale; float: clamp/divide; A=0 → RGB=0; P>A clamp; explicit ALPHA_UNPREMULTIPLIED loss | `rgba8_premul` corrected reference; premul boundary tests |
+| Preview: CMYK / YCbCr | 已实现并实测 | explicit `CMYK_NAIVE` (8-bit, no ICC) and `YCBCR_BT601_FULL` (8-bit) policies; unspecified/other policy refused; COLOR_TRANSFORM loss | `cmyk8`, `ycbcr8` corrected references; policy tests |
+| Extra channels / ICC description | 已实现并实测 | EXTRA dropped with count + EXTRA_CHANNEL_DROPPED; ICC bytes opaque, never applied, PROFILE_IGNORED loss; native X/ICC untouched | `rgbax5_u16_le`; ICC allowance test |
+| Loss authorization and report | 已实现并实测 | every loss bit reported and must be in `loss_allowance`; refusal `UNSUPPORTED` + `LOSS_NOT_ALLOWED` with report; unknown bits invalid; report policies/counts/valid bits | `test_loss_policy_boundaries` |
+| Preview budgets / cancellation / failure | 已实现并实测 | output max_pixels/max_bytes before allocation; cancel polls pre-scan/output rows; failure/cancel leaves zero output; source bytes never modified | `test_budget_cancel`, all failure tests |
+| Legacy 8-bit ABI unchanged | 已实现并实测 | old 4 formats, symbols, layouts and rounding unchanged; old 4 CTest suites pass | old suites; enum/version checks; header unchanged |
+| Native-precision editing/round-trip, packed 1/2/4-bit containers, 1/2/4-channel subsampled YUV, ICC application | 不支持 | Preview is always straight RGBA8 and must not be stored as native; other YCbCr matrices/ranges and CMYK ICC need explicit future APIs; packed containers are absent (10/12 use valid_bits in 16-bit containers) | `native.h` scope; extension list |
+
+## 4. Unsupported in ABI 1 (explicitly out of scope)
 
 | Feature | Status | Note |
 |---|---|---|
-| 1/2/4/10/12/16-bit samples, float32 | 不支持 | 8-bit channel formats only |
+| 1/2/4-bit packed samples; 10/12/16/32-bit or float in the old 8-bit operators | 不支持 | old operators stay 8-bit; native views/previews cover 8/10/12/16/32/f16/f32 reads separately |
 | BGR/BGRA/ARGB, YUV/planar/subsampled layouts | 不支持 | adapters convert to GRAY8/RGB24/RGBA32 first |
 | ICC/colour management, linear-light gamma | 不支持 | no colour management; values used as-is |
 | Porter-Duff operators other than source-over | 不支持 | copy/clear/destination-over/source-in/out/atop/xor absent |
@@ -72,7 +91,7 @@ negative `QwPixelStatus` before any output is written.
 | Document scan correction (deskew/dewarp/perspective) | 不支持 | image/PDF scanning layer |
 | Fonts, glyph rasterisation, document model | 不支持 | outside scope |
 
-## 4. Extension list (retained beyond this release)
+## 5. Extension list (retained beyond this release)
 
 Kept for future releases and downstream planning; none is required by the
 current acceptance requirements:
@@ -85,7 +104,9 @@ current acceptance requirements:
    separable prefilter for large reductions, optional `RESAMPLE_FAST`
    (nearest/bilinear) path for previews.
 3. **Colour/precision (P1)**: linear-light sRGB option for filtering and
-   compositing; 16-bit integer and float32 formats; 16-bit premultiplied storage.
+   compositing; native-precision editing/round-trip (native view/preview reads
+   exist in `native.h`, but the 8-bit operators do not edit these buffers);
+   16-bit premultiplied storage and higher-bit-depth operators.
 4. **Formats/layout (P1)**: planar YUV 4:2:0/4:2:2/4:4:4, BGR/BGRA/ARGB orders,
    channel swizzle.
 5. **Edges/regions (P2)**: WRAP/MIRROR edge modes; region-of-interest
@@ -98,12 +119,12 @@ current acceptance requirements:
    32-bit builds, cross-platform byte-exactness tests for fractional paths,
    and long-running differential fuzzing against the PDF reference core.
 
-## 5. Evidence summary
+## 6. Evidence summary
 
 Local verification (Windows x64, GCC 15.2.0, CMake 3.29.2, Ninja 1.12.0, Zig CC
 0.17.1):
 
-- Static and shared CTest: 4/4 suites pass in each configuration.
+- Static and shared CTest: 5/5 suites pass in each configuration.
 - `quirewise_pixel_test`: 459,306 checks (includes exhaustive 65,536-pair
   premultiply enumeration).
 - `quirewise_pixel_sample_test`: 1,081 checks (hand tables, rotation/shear,
@@ -112,9 +133,15 @@ Local verification (Windows x64, GCC 15.2.0, CMake 3.29.2, Ninja 1.12.0, Zig CC
   defaults/cancel).
 - `quirewise_pixel_fuzz_smoke`: 3,872 checks over random images/strides/
   matrices with guard canaries.
-- Installed static and shared consumers: exit 0, identical printed hashes.
-- DLL: exactly 21 exported `qwpixel_*` functions; imports only `KERNEL32.dll`
-  and `msvcrt.dll`.
+- `quirewise_pixel_native_test`: 21 self-contained reference layouts (B raw
+  samples; 18 B expected files + 3 recomputed per B's stated policy) plus
+  validation/loss/float/integer/budget/cancel boundary suites.
+- Installed static and shared consumers (`examples/consumer` and
+  `examples/native_consumer`): exit 0 in both configurations.
+- DLL: 28 exported `qwpixel_*` functions (21 legacy + 7 native); imports only
+  `KERNEL32.dll` and `msvcrt.dll`.
+- Earlier Zig CC 0.17.1 static/shared runs covered the pre-native 4/4 suites;
+  the native test/header was not rerun with Zig CC in this revision.
 
 See `README.md` for the API contract summary and `docs/usage.md` for call
 patterns.

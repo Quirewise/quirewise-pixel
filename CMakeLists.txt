@@ -42,7 +42,8 @@ endif()
 set(QW_PIXEL_SOURCES
     src/pixel_core.c
     src/pixel_sample.c
-    src/pixel_composite.c)
+    src/pixel_composite.c
+    src/pixel_native.c)
 
 add_library(quirewise_pixel ${QW_LIBRARY_TYPE} ${QW_PIXEL_SOURCES})
 add_library(Quirewise::Pixel ALIAS quirewise_pixel)
@@ -92,6 +93,15 @@ if(QUIREWISE_PIXEL_BUILD_EXAMPLES)
     else()
         target_compile_options(pixel_consumer PRIVATE -Wall -Wextra -Wpedantic
             -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+    endif()
+    add_executable(pixel_native_consumer examples/native_consumer/main.c)
+    target_compile_features(pixel_native_consumer PRIVATE c_std_11)
+    target_link_libraries(pixel_native_consumer PRIVATE Quirewise::Pixel)
+    if(MSVC)
+        target_compile_options(pixel_native_consumer PRIVATE /W4)
+    else()
+        target_compile_options(pixel_native_consumer PRIVATE -Wall -Wextra
+            -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
     endif()
 endif()
 
@@ -158,4 +168,7 @@ if(BUILD_TESTING)
     qw_pixel_test(quirewise_pixel_sample_test tests/sample_test.c)
     qw_pixel_test(quirewise_pixel_composite_test tests/composite_test.c)
     qw_pixel_test(quirewise_pixel_fuzz_smoke tests/fuzz_smoke.c)
+    qw_pixel_test(quirewise_pixel_native_test tests/native_test.c)
+    target_compile_definitions(quirewise_pixel_native_test PRIVATE
+        QUIREWISE_PIXEL_NATIVE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/native")
 endif()

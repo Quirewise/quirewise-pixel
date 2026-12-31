@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased — additive native sample views (ABI 1, no breaking change)
+
+### Added
+
+- `include/quirewise/pixel/native.h` (installed): borrowed read-only
+  `QwPixelNativeBuffer` views carrying sample kind/container/valid bits
+  (8/10/12/16/32-bit unsigned, IEEE f16/f32), channel roles, interleaved or
+  fully planar layout with per-plane offset/stride/height/channels, alignment,
+  endianness, straight/premultiplied alpha, colour space, opaque ICC byte
+  range, complete `data`/`byte_size` and ownership.
+- `qwpixel_native_validate`: 64-bit checked layout/overflow/stride/plane/
+  alignment/endian/channel validation with a structured diagnostic (reason,
+  plane/channel, offset, value, limit, static detail).
+- `qwpixel_native_preview`: separate owned straight RGBA8 preview with explicit
+  policies (integer round-half-up; float linear-light clamp + sRGB encode
+  without libm; premultiplied alpha; explicit CMYK naive and YCbCr BT.601
+  full-range policies), explicit loss flags/authorization, NaN/±Inf rejection,
+  HDR clamp reporting, budgets, cancellation and zero output on failure.
+- `tests/native_test.c` with 21 self-contained reference layouts (from the A1
+  independent pixel-layout reference; three B-inconsistent expectations
+  recomputed per the stated policy and documented in
+  `tests/data/native/README.md`) and 10 boundary classes; installed-package
+  C11 consumer `examples/native_consumer`.
+- English documentation for the native API, capability/limits matrix and
+  usage example. The four legacy `QwPixelFormat` values, old symbols, old
+  layouts and old integer rounding are unchanged; ABI stays 1 (append-only).
+
 ## 1.0.0 (2026-12-16)
 
 First independent release of `quirewise-pixel`, ABI 1.
