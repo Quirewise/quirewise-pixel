@@ -22,8 +22,9 @@ Options:
 | `QUIREWISE_PIXEL_BUILD_BENCH` | `ON` | Build `pixelbench` |
 | `BUILD_TESTING` | `ON` | Build and register the CTest suites |
 
-The installed prefix contains exactly one header
-(`include/quirewise/pixel/pixel.h`), the library, and
+The installed prefix contains two public headers
+(`include/quirewise/pixel/pixel.h` and the additive
+`include/quirewise/pixel/native.h`), the library, and
 `lib/cmake/QuirewisePixel/`. `src/` is never installed.
 
 ## Consumer project
@@ -52,6 +53,76 @@ int main(void) {
 For the shared build on Windows, put `<prefix>/bin` on `PATH`; the installed
 CMake target propagates the import-library link and the `QUIREWISE_PIXEL_SHARED`
 definition automatically.
+
+## Native sample views and preview
+
+`native.h` is the additive A1-D1 contract for raw native samples; it does not
+change the 8-bit ABI. A `QwPixelNativeBuffer` is a borrowed read-only view of
+caller-owned bytes. Describe sample kind/container/valid bits, channel roles,
+planes (1 interleaved or fully planar), per-plane offset/stride/height/channels,
+alignment, endian, alpha association, colour space, optional opaque ICC bytes,
+and the complete `data`/`byte_size` range. `qwpixel_native_validate` returns a
+specific diagnostic on failure; `qwpixel_native_preview` allocates a separate
+straight RGBA8 `QwPixelImage` and never modifies the native view.
+
+```c
+#include <quirewise/pixel/native.h>
+
+static int preview_gray10(const uint16_t *words, QwPixelImage *out) {
+    QwPixelNativeBuffer view;
+    QwPixelNativePreviewOptions options;
+    QwPixelNativePreviewReport report;
+    QwPixelNativeDiagnostic diag;
+    QwPixelStatus status;
+
+    qwpixel_native_buffer_init(&view);
+    view.data = (const uint8_t *)words; view.byte_size = 4u * 2u;
+    view.width = 4u; view.height = 1u; view.channel_count = 1u;
+    view.channel_roles[0] = QW_PIXEL_CHANNEL_GRAY;
+    view.sample_kind = QW_PIXEL_SAMPLE_UINT;
+    view.container_bits = 16u; view.valid_bits = 10u; /* LSB-aligned default */
+    view.endian = QW_PIXEL_ENDIAN_LITTLE;
+    view.plane_count = 1u;
+    view.planes[0].offset = 0u; view.planes[0].stride = 8u;
+    view.planes[0].height = 1u; view.planes[0].channels = 1u;
+    view.alignment_bytes = 2u;
+    view.color_space = QW_PIXEL_COLOR_SPACE_GRAY;
+    view.alpha_association = QW_PIXEL_ALPHA_NONE;
+    view.ownership = QW_PIXEL_NATIVE_OWNERSHIP_BORROWED;
+
+    qwpixel_native_preview_options_init(&options);
+    /* 10-bit -> 8-bit preview is a precision loss; authorize it explicitly. */
+    options.loss_allowance = (uint32_t)QW_PIXEL_NATIVE_LOSS_PRECISION;
+    qwpixel_native_preview_report_init(&report);
+    qwpixel_native_diagnostic_init(&diag);
+    status = qwpixel_native_preview(&view, out, &options, &report, &diag);
+    if (status != QW_PIXEL_OK) {
+        /* diag.reason / diag.detail identify invalid layout, NaN/Inf, policy,
+         * loss authorization, budget or cancellation; out is zero. */
+        return (int)status;
+    }
+    /* out is a tight straight RGBA8 QwPixelImage; release with
+     * qwpixel_image_release(out).  report.loss_flags is PRECISION here. */
+    return 0;
+}
+```
+
+Preview policies are fixed and explicit: integer samples use round-half-up
+`v*255/(2^valid_bits-1)`; premultiplied RGB is un-premultiplied at native
+precision first; float samples are clamped linear-light and sRGB-encoded (NaN
+and ±Inf are rejected; finite HDR is clamped and reported); CMYK needs
+`QW_PIXEL_NATIVE_CMYK_POLICY_NAIVE` and YCbCr needs
+`QW_PIXEL_NATIVE_YCBCR_POLICY_BT601_FULL`; EXTRA channels are dropped and an
+ICC profile is ignored, both with explicit loss bits. Every loss bit must be
+authorized in `loss_allowance` or preview refuses with `LOSS_NOT_ALLOWED` and
+no pixels. Budgets (`max_pixels`/`max_bytes`) default to the existing 20M
+pixels/80M bytes and bound the RGBA8 output; cancellation poll boundaries and
+the zero-output-on-failure contract are in `native.h`.
+
+Width/height use the existing 32768 per-side limit. 10/12-bit samples are
+expressed as `valid_bits` in a 16-bit container (LSB or MSB aligned); packed
+non-byte containers and native-precision editing are not part of this revision.
+The full list of limits is in [capability-matrix.md](capability-matrix.md).
 
 ## Error handling
 

@@ -7,8 +7,9 @@ affine resampling, cropping and Porter-Duff source-over compositing.
 - **Version**: 1.0.0 · **ABI**: 1 · **License**: Apache-2.0
 - **Dependencies**: none beyond the C standard library (pure C11; no libm
   requirement, no third-party or sibling package)
-- **Public header**: `include/quirewise/pixel/pixel.h` (the only installed
-  header)
+- **Public headers**: `include/quirewise/pixel/pixel.h` (ABI 1 8-bit core) and
+  the additive `include/quirewise/pixel/native.h` (native sample views and
+  RGBA8 preview; new symbols only, no change to the existing ABI)
 - **CMake package**: `QuirewisePixel` / target `Quirewise::Pixel`
 - **Libraries**: static `libquirewise_pixel.a` (or MSVC `.lib`) and shared
   `quirewise_pixel` (`libquirewise_pixel.dll` / `libquirewise_pixel.so` /
@@ -55,6 +56,18 @@ cmake --build consumer
 
 On Windows with the shared library, add `install/bin` to `PATH`.
 
+`examples/native_consumer/main.c` is the installed-package consumer for the
+additive native API. It includes only `<quirewise/pixel/native.h>` (which
+includes `pixel.h`) and demonstrates loss refusal/authorization, 10-bit LSB
+preview, a structural diagnostic and the zero-loss 8-bit path:
+
+```sh
+cmake -S examples/native_consumer -B native-consumer -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$PWD/install"
+cmake --build native-consumer
+./native-consumer/pixel_native_consumer
+```
+
 ## Release archives
 
 `tools/make_release.py build-all` produces deterministic archives for six
@@ -67,8 +80,9 @@ modified, unlisted or internal-path entry. See
 
 ## Public API
 
-Everything is declared in `include/quirewise/pixel/pixel.h` with full contract
-comments. Summary:
+The ABI 1 8-bit core is declared in `include/quirewise/pixel/pixel.h`; the
+additive native sample view/preview contract is declared in
+`include/quirewise/pixel/native.h` (both installed). Summary:
 
 | Group | Functions |
 |---|---|
@@ -80,11 +94,66 @@ comments. Summary:
 | Channels | `qwpixel_unpack`, `qwpixel_pack` |
 | Geometry | `qwpixel_crop`, `qwpixel_sample_affine` |
 | Compositing | `qwpixel_composite` |
+| Native views (`native.h`) | `qwpixel_native_buffer_init`, `qwpixel_native_validate`, `qwpixel_native_preview`, `qwpixel_native_preview_options_init`, `qwpixel_native_preview_report_init`, `qwpixel_native_diagnostic_init`, `qwpixel_native_diagnostic_reason_name` |
 
 Types: `QwPixelImage`, `QwPixelPlane`, `QwPixelAffine`, `QwPixelFormat`
 (`GRAY8`, `RGB24`, `RGBA32`, `RGBA32_PREMUL`), `QwPixelStatus`,
 `QwPixelOptions`, `QwPixelSampleOptions`, `QwPixelCompositeOptions`,
-`QwPixelSampleMode`, `QwPixelEdgeMode`, `QwPixelCancelFn`.
+`QwPixelSampleMode`, `QwPixelEdgeMode`, `QwPixelCancelFn`; native additions:
+`QwPixelNativeBuffer`, `QwPixelNativePlane`, `QwPixelNativePreviewOptions`,
+`QwPixelNativePreviewReport`, `QwPixelNativeDiagnostic`,
+`QwPixelSampleKind`, `QwPixelChannelRole`, `QwPixelColorSpace`,
+`QwPixelNativeLoss` and the policy/diagnostic enums in `native.h`.
+
+### Native sample views and RGBA8 preview (additive, ABI 1)
+
+`native.h` adds a caller-owned, borrowed, read-only native view
+(`QwPixelNativeBuffer`) and a separate preview conversion; it does not change
+the four legacy formats, old symbols, layouts or rounding. A view describes:
+sample kind/container/valid bits (8/10/12/16/32-bit unsigned and IEEE f16/f32),
+channel count and roles (GRAY/RGB/A, CMYK, YCbCr, EXTRA), plane count/height/
+offset/row stride, alignment, endianness, alpha association, color space and
+an optional opaque ICC byte range, plus the complete `data`/`byte_size` range
+and ownership (borrowed). ICC data is never parsed or applied (no Color
+dependency).
+
+`qwpixel_native_validate` checks the full layout with 64-bit checked
+arithmetic: row bytes, stride, plane offsets/extents, overlap, alignment,
+valid-bit/container combinations, endian and channel semantics. Its optional
+diagnostic is specific (reason, plane/channel, offset, value, limit, static
+detail). Legal layouts not supported by this revision return `UNSUPPORTED`.
+
+`qwpixel_native_preview` returns a new tight straight RGBA8 `QwPixelImage`
+(caller releases with `qwpixel_image_release`); the native view is never
+written and the output is never used as native storage. Preview policies:
+
+- integer: `round(v*255/(2^valid_bits-1))` (round-half-up); GRAY replicated;
+  premultiplied RGB un-premultiplied at native precision first;
+- CMYK: explicit `QW_PIXEL_NATIVE_CMYK_POLICY_NAIVE` (no ICC), per-channel
+  `(1-C)(1-K)` etc.; YCbCr: explicit
+  `QW_PIXEL_NATIVE_YCBCR_POLICY_BT601_FULL`; an unspecified or other policy is
+  refused rather than guessed;
+- float: linear-light in [0,1], clamped and sRGB-encoded (exact threshold
+  table, no libm); alpha rounded linearly; NaN/+-Inf rejected with
+  `NONFINITE`; finite HDR/out-of-range clamped with `FLOAT_CLAMPED`; float
+  premultiplied colour is un-premultiplied; extras are dropped, ICC is not
+  applied;
+- every loss bit (precision, alpha un-premultiply, extra channel dropped,
+  colour transform, colour transfer, profile ignored, float clamp) is
+  reported and must be authorized in `loss_allowance`; otherwise preview
+  refuses with `LOSS_NOT_ALLOWED` and no pixels. Unknown allowance bits are
+  invalid. The report carries policies, dropped-channel count, source pixels,
+  clamped-sample count and valid bits.
+
+Budgets (`max_pixels`/`max_bytes`, same defaults) bound the RGBA8 output and
+are checked before allocation. Cancellation polls before each source row in
+the float pre-scan and each output row (and in allocation); cancellation
+releases any partial preview and leaves the output zero. Validation, NaN/Inf,
+policy, loss-authorization, overflow and budget failures never partially write
+the preview or native data. Native width/height use the existing 32768
+per-side limit; packed non-byte containers and 1/2/4-bit packing are not part
+of this revision (10/12-bit values use valid_bits in a 16-bit container, LSB
+or MSB aligned). Full contract: `native.h` and [docs/usage.md](docs/usage.md#native-sample-views-and-preview).
 
 ### Storage contract
 
@@ -257,16 +326,19 @@ Verification performed locally on Windows x64 (MinGW-w64 GCC 15.2.0, CMake
 3.29.2, Ninja 1.12.0, Zig CC 0.17.1 for static/shared builds, CTest and
 header compilation):
 
-- Static build: 4/4 CTest suites pass (core, sampling, composite, fuzz smoke).
-- Shared build: 4/4 CTest suites pass; DLL exports exactly the 21 public
-  functions and imports only `KERNEL32.dll` and `msvcrt.dll`.
-- Installed static and shared consumers build with only the public header and
-  the installed `QuirewisePixel` CMake package and run successfully.
-- Installed header compiles standalone with GCC and Zig CC
-  (`-std=c11 -Wall -Wextra -Wpedantic -Werror`).
-- Zig CC 0.17.1 static and shared builds pass CTest 4/4 each; the PE
-  timestamp-suppression flag is applied only when CMake's `CheckLinkerFlag`
-  probe confirms the active linker accepts it, so Zig builds unchanged.
+- Static build: 5/5 CTest suites pass (core, sampling, composite, fuzz smoke,
+  native).
+- Shared build: 5/5 CTest suites pass; DLL exports 28 `qwpixel_*` functions
+  (21 legacy ABI 1 symbols unchanged + 7 additive native symbols) and imports
+  only `KERNEL32.dll` and `msvcrt.dll`.
+- Installed static and shared consumers build with only the installed public
+  headers and the `QuirewisePixel` CMake package and run successfully:
+  `examples/consumer` (`pixel.h`) and `examples/native_consumer` (`native.h`).
+- The installed headers compile standalone with GCC. Earlier Zig CC 0.17.1
+  static/shared verification covered the pre-native 4/4 suites and `pixel.h`;
+  the new `native.h`/native test was not rerun with Zig CC in this revision.
+  The PE timestamp-suppression flag is applied only when CMake's
+  `CheckLinkerFlag` probe confirms the active linker accepts it.
 - `python tools/make_release.py build/verify/verify-bundle` builds
   deterministic archives and verifies both the top-level `SHA256SUMS` and the
   per-file manifest inside each bundle; tampered archives are rejected.

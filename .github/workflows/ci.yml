@@ -57,7 +57,7 @@ jobs:
           printf '#include <quirewise/pixel/pixel.h>\nint main(void){return (int)qwpixel_abi_version();}\n' > header_check.c
           cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I install-static/include \
             -c header_check.c -o header_check.o
-          test "$(find install-static/include -type f | sort)" = "install-static/include/quirewise/pixel/pixel.h"
+          test "$(find install-static/include -type f | sort | tr '\n' ' ')" = "install-static/include/quirewise/pixel/native.h install-static/include/quirewise/pixel/pixel.h "
 
       - name: Installed-package consumer (static)
         run: |
